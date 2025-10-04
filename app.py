@@ -438,11 +438,36 @@ async def websocket_endpoint(websocket: WebSocket):
     MAX_HISTORY_MSGS = 50 # Max number of messages (turns) to keep
     
     try:
+        # Define tool callback for real-time notifications
+        async def tool_callback(event_type: str, tool_name: str, data: Any = None):
+            """Callback function for tool execution events."""
+            try:
+                if event_type == "tool_start":
+                    await websocket.send_text(json.dumps({
+                        "type": "tool_start",
+                        "tool_name": tool_name,
+                        "content": f"🔧 Executing {tool_name}..."
+                    }))
+                elif event_type == "tool_complete":
+                    await websocket.send_text(json.dumps({
+                        "type": "tool_complete", 
+                        "tool_name": tool_name,
+                        "content": f"✅ {tool_name} completed"
+                    }))
+                elif event_type == "tool_error":
+                    await websocket.send_text(json.dumps({
+                        "type": "tool_error",
+                        "tool_name": tool_name,
+                        "content": f"❌ Error in {tool_name}: {str(data)}"
+                    }))
+            except Exception as e:
+                logger.error(f"Error in tool callback: {e}")
+
         # Modify agent initialization to store the model instance
         logger.info("Starting agent initialization...")
         client = mcp_client.MCPClient()
         client.load_servers(str(CONFIG_FILE))
-        tools = await client.start()
+        tools = await client.start(tool_callback)
         active_model_instance = get_model() # Get and store the model
         mcp_agent = Agent(model=active_model_instance, tools=tools)
         mcp_agent_client = client # Assign client after successful start
@@ -499,14 +524,20 @@ async def websocket_endpoint(websocket: WebSocket):
                     logger.debug(f"Passing history to agent.run: {[type(m).__name__ for m in history_to_pass]}")
 
                     # ===== Execute Agent using agent.run() =====
-                    logger.info("Reverting to agent.run() to avoid stream hang...")
+                    logger.info("Using agent.run() for standard processing...")
                     agent_run_result: Optional[Any] = None
                     final_text_response = ""
                     final_tool_names_found = set()
                     agent_history_this_run = [] # To store messages from this run
 
                     try:
-                        # Use agent.run() again
+                        # Send initial processing message
+                        await websocket.send_text(json.dumps({
+                            "type": "processing", 
+                            "content": "AI is processing..."
+                        }))
+                        
+                        # Use agent.run() for standard processing
                         logger.debug(f"Calling agent.run with prompt: '{current_user_input_content[:100]}...' and history ({len(history_to_pass)} messages)")
                         agent_run_result = await mcp_agent.run(
                             current_user_input_content,    # Positional argument: user_prompt
@@ -620,18 +651,10 @@ async def websocket_endpoint(websocket: WebSocket):
                     # ===== Error handling for agent.run() =====
                     except Exception as agent_run_error:
                          logger.error(f"Error during agent.run() or result processing: {agent_run_error}", exc_info=True)
-                         # History update logic assumes success, so no specific cleanup needed here
                          await websocket.send_text(json.dumps({"type": "error", "content": f"Error during agent processing: {str(agent_run_error)}"}))
                          continue 
 
-                    # ===== Send TOOL Notifications / COMPLETION Message =====
-                    if final_tool_names_found:
-                        logger.info(f"Sending tool usage info: {final_tool_names_found}")
-                        tool_list = sorted(list(final_tool_names_found))
-                        for tool_name in tool_list:
-                             logger.info(f"Sending tool_used message for {tool_name}.")
-                             await websocket.send_text(json.dumps({"type": "tool_used", "tool_name": tool_name}))
-
+                    # ===== Send COMPLETION Message =====
                     if final_text_response:
                         logger.debug(f"Sending final completion text length: {len(final_text_response)}")
                         await websocket.send_text(json.dumps({"type": "complete", "content": final_text_response}))
