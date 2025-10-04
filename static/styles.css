@@ -745,3 +745,40 @@ button:disabled {
     color: var(--success-color);
     margin-right: 4px;
 }
+
+/* Tool-specific message styles */
+.message.tool-start {
+    background-color: #fef3c7;
+    color: #92400e;
+    border-left: 4px solid #f59e0b;
+}
+
+.message.tool-complete {
+    background-color: #d1fae5;
+    color: #065f46;
+    border-left: 4px solid var(--success-color);
+}
+
+.message.tool-error {
+    background-color: #fee2e2;
+    color: #991b1b;
+    border-left: 4px solid var(--error-color);
+}
+
+/* Tool message content styling */
+.message.tool-start .message-content,
+.message.tool-complete .message-content,
+.message.tool-error .message-content {
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* Processing message styling */
+.message.processing {
+    background-color: #e0e7ff;
+    color: #3730a3;
+    border-left: 4px solid var(--primary-color);
+    font-style: italic;
+}

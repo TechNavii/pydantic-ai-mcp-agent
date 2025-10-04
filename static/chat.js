@@ -145,6 +145,22 @@ class ChatApp {
                             console.warn('Invalid tools data format:', data.content);
                         }
                         break;
+                    case 'processing':
+                        console.log("[WebSocket Handler] Received 'processing' message:", data.content);
+                        this.addSystemMessage(data.content);
+                        break;
+                    case 'tool_start':
+                        console.log("[WebSocket Handler] Received 'tool_start' message:", data);
+                        this.addSystemMessage(data.content, 'tool-start');
+                        break;
+                    case 'tool_complete':
+                        console.log("[WebSocket Handler] Received 'tool_complete' message:", data);
+                        this.addSystemMessage(data.content, 'tool-complete');
+                        break;
+                    case 'tool_error':
+                        console.log("[WebSocket Handler] Received 'tool_error' message:", data);
+                        this.addSystemMessage(data.content, 'tool-error');
+                        break;
                     case 'delta':
                         if (typeof data.content === 'string') {
                             this.updateAssistantMessage(data.content);
@@ -158,16 +174,6 @@ class ChatApp {
                             this.finalizeAssistantMessage(data.content);
                         } else {
                             console.warn('Invalid complete data format:', data.content);
-                        }
-                        break;
-                    case 'tool_used':
-                        console.log("[WebSocket Handler] Received 'tool_used' message:", data);
-                        if (data.tool_name && typeof data.tool_name === 'string') {
-                            // Simplify display for testing
-                            this.addSystemMessage(`✅ Tool used: ${data.tool_name}`); 
-                            // this.displayToolUsedMessage(data.tool_name); // Keep original commented out
-                        } else {
-                            console.warn('Invalid tool_used data format:', data);
                         }
                         break;
                     case 'error':
@@ -307,11 +313,19 @@ class ChatApp {
         return messageDiv;
     }
 
-    addSystemMessage(content) {
-        console.log('[addSystemMessage] Called with:', content);
+    addSystemMessage(content, messageType = 'system') {
+        console.log('[addSystemMessage] Called with:', content, 'type:', messageType);
         const messageDiv = this.messageTemplate.content.cloneNode(true).querySelector('.message');
-        messageDiv.classList.add('system');
-        messageDiv.querySelector('.message-content').textContent = content;
+        messageDiv.classList.add('system', messageType);
+        
+        // Add specific styling for tool messages
+        if (messageType.startsWith('tool-')) {
+            const contentDiv = messageDiv.querySelector('.message-content');
+            contentDiv.innerHTML = content; // Allow HTML for emojis and styling
+        } else {
+            messageDiv.querySelector('.message-content').textContent = content;
+        }
+        
         this.messagesContainer.appendChild(messageDiv);
         this.scrollToBottom();
     }
@@ -321,6 +335,10 @@ class ChatApp {
             this.isTyping = true;
             this.currentAssistantMessage = '';
             this.currentAssistantMessageDiv = this.addMessage('', 'assistant', true);
+            
+            // Disable input during streaming
+            this.messageInput.disabled = true;
+            this.sendButton.disabled = true;
         }
 
         try {
@@ -386,6 +404,8 @@ class ChatApp {
         this.currentAssistantMessage = '';
         this.currentAssistantMessageDiv = null; // Clear the reference
         this.isTyping = false; // Ensure typing state is false
+        
+        // Re-enable input controls
         this.sendButton.disabled = false;
         this.messageInput.disabled = false;
         console.log('[finalizeAssistantMessage] Input re-enabled.');
@@ -589,24 +609,6 @@ class ChatApp {
         this.scrollToBottom();
     }
 
-    displayToolUsedMessage(toolName) {
-        console.log(`Displaying tool used message: ${toolName}`);
-        const messageElement = this.messageTemplate.content.cloneNode(true);
-        const messageDiv = messageElement.querySelector('.message');
-        const contentDiv = messageDiv.querySelector('.message-content');
-        const avatar = messageDiv.querySelector('.avatar');
-
-        messageDiv.classList.add('system', 'tool-used-message'); // Style as system message
-        avatar.remove(); // Remove avatar for system-like message
-        
-        contentDiv.innerHTML = `<i>✅ Tool used: ${this.escapeHtml(toolName)}</i>`; 
-
-        const cursor = messageDiv.querySelector('.cursor');
-        if (cursor) cursor.remove();
-
-        this.messagesContainer.appendChild(messageDiv);
-        this.scrollToBottom();
-    }
 }
 
 // Initialize the chat app when the page loads

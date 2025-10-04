@@ -195,8 +195,11 @@ class MCPClient:
             logger.error(f"Missing environment variables: {', '.join(missing_env_vars)}")
             # We log the error but don't raise an exception to maintain original functionality
 
-    async def start(self) -> List[PydanticTool]:
+    async def start(self, tool_callback=None) -> List[PydanticTool]:
         """Starts each MCP server and returns the tools for each server formatted for Pydantic AI.
+        
+        Args:
+            tool_callback: Optional callback function for tool execution events.
         
         Returns:
             List of Pydantic AI tools derived from MCP tools.
@@ -215,7 +218,7 @@ class MCPClient:
                     logger.info(f"Initializing MCP server: {server.name}")
                     await server.initialize()
                     initialized_servers.append(server)
-                    tools = await server.create_pydantic_ai_tools()
+                    tools = await server.create_pydantic_ai_tools(tool_callback)
                     self.tools.extend(tools)
                     logger.info(f"Successfully initialized MCP server: {server.name} with {len(tools)} tools")
                 except Exception as e:
@@ -494,8 +497,11 @@ class MCPServer:
             await self.cleanup()
             raise
 
-    async def create_pydantic_ai_tools(self) -> List[PydanticTool]:
+    async def create_pydantic_ai_tools(self, tool_callback=None) -> List[PydanticTool]:
         """Convert MCP tools to pydantic_ai Tools.
+        
+        Args:
+            tool_callback: Optional callback function for tool execution events.
         
         Returns:
             List of Pydantic AI tools.
@@ -513,7 +519,7 @@ class MCPServer:
             )
             tools = tools_result.tools
             logger.info(f"Retrieved {len(tools)} tools from server '{self.name}'")
-            return [self.create_tool_instance(tool) for tool in tools]
+            return [self.create_tool_instance(tool, tool_callback) for tool in tools]
         except asyncio.TimeoutError:
             logger.error(f"Timeout while retrieving tools from server '{self.name}'")
             raise RuntimeError(f"Timed out while retrieving tools from MCP server '{self.name}'")
@@ -619,7 +625,7 @@ class MCPServer:
                         logger.warning(f"Type mismatch for field '{field}' in tool '{tool_name}': "
                                      f"expected {expected_type}, got {type(value).__name__}")
 
-    def create_tool_instance(self, tool: MCPTool) -> PydanticTool:
+    def create_tool_instance(self, tool: MCPTool, tool_callback=None) -> PydanticTool:
         """Create a Tool instance that can be registered with Pydantic."""
         async def execute_tool(**kwargs) -> Any:
             """Execute the tool with the given arguments."""
@@ -639,6 +645,10 @@ class MCPServer:
                 MCPServer._concurrent_tool_calls += 1
                 
             try:
+                # Notify tool execution start
+                if tool_callback:
+                    await tool_callback("tool_start", tool.name, kwargs)
+                
                 # Validate input parameters if schema is available
                 if tool.inputSchema and isinstance(kwargs, dict):
                     self._validate_tool_input(tool.name, tool.inputSchema, kwargs)
@@ -651,9 +661,17 @@ class MCPServer:
                 )
                 elapsed = time.time() - start_time
                 logger.debug(f"Tool '{tool.name}' executed in {elapsed:.2f} seconds")
+                
+                # Notify tool execution completion
+                if tool_callback:
+                    await tool_callback("tool_complete", tool.name, result)
+                
                 return result
             except Exception as e:
                 logger.error(f"Error executing tool '{tool.name}' on server '{self.name}': {e}")
+                # Notify tool execution error
+                if tool_callback:
+                    await tool_callback("tool_error", tool.name, str(e))
                 raise
             finally:
                 # Always decrement the counter, even if an error occurred
